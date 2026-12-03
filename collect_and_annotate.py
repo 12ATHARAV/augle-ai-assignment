@@ -83,19 +83,18 @@ UNSPLASH_FALLBACK_URLS = [
 
 PEXELS_SEARCH_URLS = [
     "https://www.pexels.com/search/robotic%20arm/",
+    "https://www.pexels.com/search/robotic%20arm/?page=2",
+    "https://www.pexels.com/search/robotic%20arm/?page=3",
+    "https://www.pexels.com/search/robotic%20arm/?page=4",
     "https://www.pexels.com/search/industrial%20robot/",
+    "https://www.pexels.com/search/industrial%20robot/?page=2",
+    "https://www.pexels.com/search/industrial%20robot/?page=3",
     "https://www.pexels.com/search/factory%20robot/",
+    "https://www.pexels.com/search/factory%20robot/?page=2",
     "https://www.pexels.com/search/manufacturing%20robot/",
     "https://www.pexels.com/search/automation%20robot/",
-    "https://www.pexels.com/search/cnc%20machine%20robot/",
     "https://www.pexels.com/search/welding%20robot/",
     "https://www.pexels.com/search/robot%20assembly/",
-    "https://www.pexels.com/search/robotics%20engineering/",
-    "https://www.pexels.com/search/automated%20factory/",
-    "https://www.pexels.com/search/industrial%20automation/",
-    "https://www.pexels.com/search/robotic%20machinery/",
-    "https://www.pexels.com/search/robot%20arm/",
-    "https://www.pexels.com/search/mechanical%20robot/",
 ]
 
 COCO_JSON_SCHEMA: Dict[str, Any] = {
@@ -505,9 +504,12 @@ def _collect_pexels_images(
         if len(records) >= max_urls or not robots.can_fetch(search_url):
             continue
         try:
-            time.sleep(cfg.request_delay_sec)
+            # Polite delay between search pages to respect rate limits
+            time.sleep(max(3.5, cfg.request_delay_sec))
             page.goto(search_url, wait_until="domcontentloaded", timeout=cfg.scrape_timeout_ms)
-            page.wait_for_timeout(1500)
+            page.wait_for_timeout(1800)
+            if "just a moment" in (page.title() or "").lower():
+                continue
             for _ in range(5):
                 page.mouse.wheel(0, 2800)
                 page.wait_for_timeout(700)
@@ -650,40 +652,42 @@ def scrape_images(cfg: PipelineConfig) -> List[Dict[str, str]]:
             lambda route: route.abort(),
         )
 
-        # 1. Primary source: Wikimedia Commons (respectful rate limit, skip already-visited pages)
+        # 1. Primary source: Wikimedia Commons (cap at 40 on fresh run to stay polite on rate limits)
+        wikimedia_cap = min(40, cfg.target_num_images)
         seen_page_urls = {r["page_url"] for r in rows}
-        file_pages = _collect_wikimedia_file_pages(
-            page, cfg, robots, max_candidates=320
-        )
-        print(f"[Scrape] Collected {len(file_pages)} candidate Wikimedia File pages.")
-
-        consecutive_failures = 0
-        pbar = tqdm(file_pages, desc="Downloading Wikimedia images")
-        for file_url in pbar:
-            if len(rows) >= cfg.target_num_images or consecutive_failures >= 15:
-                break
-            if file_url in seen_page_urls:
-                continue
-
-            meta = _extract_wikimedia_file_metadata(page, file_url, cfg, robots)
-            if meta is None or meta["image_url"] in seen_urls:
-                continue
-
-            raw_bytes = _download_with_retries(context, meta["image_url"], cfg, robots)
-            if raw_bytes is None:
-                consecutive_failures += 1
-                continue
+        if len(rows) < wikimedia_cap:
+            file_pages = _collect_wikimedia_file_pages(
+                page, cfg, robots, max_candidates=160
+            )
+            print(f"[Scrape] Collected {len(file_pages)} candidate Wikimedia File pages.")
 
             consecutive_failures = 0
-            updated_idx = _save_verified_image(
-                meta, raw_bytes, cfg, rows, seen_hashes, seen_urls, next_index
-            )
-            if updated_idx is not None:
-                next_index = updated_idx
-                seen_page_urls.add(file_url)
-                pbar.set_postfix(saved=len(rows))
+            pbar = tqdm(file_pages, desc="Downloading Wikimedia images")
+            for file_url in pbar:
+                if len(rows) >= wikimedia_cap or consecutive_failures >= 10:
+                    break
+                if file_url in seen_page_urls:
+                    continue
 
-        save_sources_csv(cfg, rows)
+                meta = _extract_wikimedia_file_metadata(page, file_url, cfg, robots)
+                if meta is None or meta["image_url"] in seen_urls:
+                    continue
+
+                raw_bytes = _download_with_retries(context, meta["image_url"], cfg, robots)
+                if raw_bytes is None:
+                    consecutive_failures += 1
+                    continue
+
+                consecutive_failures = 0
+                updated_idx = _save_verified_image(
+                    meta, raw_bytes, cfg, rows, seen_hashes, seen_urls, next_index
+                )
+                if updated_idx is not None:
+                    next_index = updated_idx
+                    seen_page_urls.add(file_url)
+                    pbar.set_postfix(saved=len(rows))
+
+            save_sources_csv(cfg, rows)
 
         # 2. Secondary open source: Pexels (fast CDN, robots.txt allowed)
         if len(rows) < cfg.target_num_images:
