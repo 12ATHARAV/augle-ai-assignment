@@ -532,50 +532,52 @@ def evaluate_val(
 def run_overfit_sanity_check(
     cfg: PipelineConfig,
     device: torch.device,
-    steps: int = 60,
+    steps: int = 150,
     subset_size: int = 8,
 ) -> Dict[str, Any]:
     """Train briefly on 8 fixed images without augmentations to verify loss -> ~0."""
-    print(f"\n[Sanity Check] Overfitting {subset_size} images for {steps} epochs on {device}...")
+    print(f"\n[Sanity Check] Overfitting {subset_size} images for {steps} steps on {device}...")
     ds = CocoDetectionDataset(cfg.train_json_path, cfg.raw_dir, cfg, augment=False)
     n = min(subset_size, len(ds))
     sub = Subset(ds, list(range(n)))
     loader = DataLoader(
-        sub, batch_size=min(n, cfg.batch_size), shuffle=True, collate_fn=detection_collate_fn
+        sub, batch_size=n, shuffle=False, collate_fn=detection_collate_fn
     )
+    # Cache the single fixed 8-image batch in memory so we don't re-decode JPEGs every step.
+    fixed_images, fixed_targets = next(iter(loader))
+    fixed_images = fixed_images.to(device)
 
     model = RobotArmDetector(
         num_classes=cfg.num_classes, backbone_channels=cfg.backbone_channels
     ).to(device)
     criterion = DetectionLoss(cfg).to(device)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=2e-3, weight_decay=0.0)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=3e-3, weight_decay=0.0)
 
     initial_loss = None
     final_loss = None
-    for ep in range(1, steps + 1):
+    log_steps = {1, max(1, steps // 4), max(1, steps // 2), max(1, (3 * steps) // 4), steps}
+    for step in range(1, steps + 1):
         model.train()
-        ep_loss = 0.0
-        batches = 0
-        for images, targets in loader:
-            images = images.to(device)
-            optimizer.zero_grad()
-            preds = model(images)
-            loss, _ = criterion(preds, targets)
-            loss.backward()
-            torch.nn.utils.clip_grad_norm_(model.parameters(), cfg.grad_clip_norm)
-            optimizer.step()
-            ep_loss += float(loss.item())
-            batches += 1
-        avg_loss = ep_loss / max(1, batches)
-        if ep == 1:
+        optimizer.zero_grad()
+        preds = model(fixed_images)
+        loss, parts = criterion(preds, fixed_targets)
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(model.parameters(), cfg.grad_clip_norm)
+        optimizer.step()
+
+        avg_loss = float(loss.item())
+        if step == 1:
             initial_loss = avg_loss
         final_loss = avg_loss
-        if ep in (1, 15, 30, 45, steps):
-            print(f"  Overfit epoch {ep:02d}/{steps}: loss={avg_loss:.4f}")
+        if step in log_steps:
+            print(
+                f"  Overfit step {step:03d}/{steps}: total={avg_loss:.4f} "
+                f"(obj={parts['obj']:.4f}, box={parts['box']:.4f}, cls={parts['cls']:.4f})"
+            )
 
     return {
         "subset_size": n,
-        "epochs": steps,
+        "steps": steps,
         "initial_loss": round(initial_loss or 0.0, 4),
         "final_loss": round(final_loss or 0.0, 4),
     }
@@ -822,6 +824,12 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Skip the 8-image overfit sanity check before full training.",
     )
+    parser.add_argument(
+        "--overfit-only",
+        action="store_true",
+        help="Run only the 8-image overfit sanity check and exit.",
+    )
+    parser.add_argument("--overfit-steps", type=int, default=150)
     return parser.parse_args()
 
 
@@ -834,6 +842,18 @@ def main() -> None:
         learning_rate=args.lr,
         img_size=args.img_size,
     )
+    if args.overfit_only:
+        seed_everything(cfg.seed)
+        device = get_device()
+        stats = run_overfit_sanity_check(cfg, device, steps=args.overfit_steps)
+        if cfg.metrics_log_path.exists():
+            with cfg.metrics_log_path.open("r", encoding="utf-8") as f:
+                payload = json.load(f)
+            payload["overfit_sanity_check"] = stats
+            with cfg.metrics_log_path.open("w", encoding="utf-8") as f:
+                json.dump(payload, f, indent=2)
+        return
+
     train_pipeline(
         cfg,
         use_wandb=args.wandb,
