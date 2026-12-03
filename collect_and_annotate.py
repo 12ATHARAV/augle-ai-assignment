@@ -22,7 +22,9 @@ import json
 import random
 import sys
 import time
+import urllib.error
 import urllib.parse
+import urllib.request
 import urllib.robotparser
 from datetime import datetime, timezone
 from pathlib import Path
@@ -57,6 +59,9 @@ WIKIMEDIA_CATEGORIES = [
     "https://commons.wikimedia.org/wiki/Category:Yaskawa_Motoman_robots",
     "https://commons.wikimedia.org/wiki/Category:St%C3%A4ubli_robots",
     "https://commons.wikimedia.org/wiki/Category:Kawasaki_robots",
+    "https://commons.wikimedia.org/wiki/Category:Pick_and_place_robots",
+    "https://commons.wikimedia.org/wiki/Category:Painting_robots",
+    "https://commons.wikimedia.org/wiki/Category:Automated_manufacturing",
 ]
 
 WIKIMEDIA_SEARCHES = [
@@ -151,11 +156,21 @@ class RobotsGuard:
             parser = urllib.robotparser.RobotFileParser()
             parser.set_url(robots_url)
             try:
-                parser.read()
+                req = urllib.request.Request(
+                    robots_url, headers={"User-Agent": self.user_agent}
+                )
+                with urllib.request.urlopen(req, timeout=10) as resp:
+                    lines = resp.read().decode("utf-8", errors="ignore").splitlines()
+                parser.parse(lines)
                 self._parsers[origin] = parser
+            except urllib.error.HTTPError as exc:
+                # 404 means no robots.txt restriction; 401/403 means disallow.
+                if exc.code in (401, 403):
+                    parser.disallow_all = True
+                    self._parsers[origin] = parser
+                else:
+                    self._parsers[origin] = None
             except Exception:
-                # If robots.txt is unreachable, fail closed or allow politely?
-                # Fail open only when robots.txt does not exist (404), otherwise conservative.
                 self._parsers[origin] = None
         parser = self._parsers[origin]
         if parser is None:
