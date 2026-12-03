@@ -62,6 +62,11 @@ WIKIMEDIA_CATEGORIES = [
     "https://commons.wikimedia.org/wiki/Category:Pick_and_place_robots",
     "https://commons.wikimedia.org/wiki/Category:Painting_robots",
     "https://commons.wikimedia.org/wiki/Category:Automated_manufacturing",
+    "https://commons.wikimedia.org/wiki/Category:Robots_in_automobile_manufacturing",
+    "https://commons.wikimedia.org/wiki/Category:SCARA_robots",
+    "https://commons.wikimedia.org/wiki/Category:Delta_robots",
+    "https://commons.wikimedia.org/wiki/Category:Collaborative_robots",
+    "https://commons.wikimedia.org/wiki/Category:Industrial_automation",
 ]
 
 WIKIMEDIA_SEARCHES = [
@@ -242,14 +247,16 @@ def _download_with_retries(
     if not robots.can_fetch(url):
         return None
 
+    # Polite extra delay for Wikimedia's image CDN to stay well under rate limits
+    extra_delay = 1.0 if "upload.wikimedia.org" in url else 0.0
     for attempt in range(1, cfg.max_retries + 1):
         try:
-            time.sleep(cfg.request_delay_sec)
+            time.sleep(cfg.request_delay_sec + extra_delay)
             resp = context.request.get(url, timeout=cfg.scrape_timeout_ms)
             if resp.ok:
                 return resp.body()
             if resp.status in (429, 503):
-                time.sleep(2.0 * attempt)
+                time.sleep(3.0 * attempt)
         except Exception:
             time.sleep(1.0 * attempt)
     return None
@@ -643,38 +650,40 @@ def scrape_images(cfg: PipelineConfig) -> List[Dict[str, str]]:
             lambda route: route.abort(),
         )
 
-        # 1. Primary source: Wikimedia Commons (cap at 20 to avoid upload.wikimedia 429 throttles)
-        wikimedia_cap = min(20, cfg.target_num_images)
-        if len(rows) < wikimedia_cap:
-            file_pages = _collect_wikimedia_file_pages(
-                page, cfg, robots, max_candidates=80
-            )
-            print(f"[Scrape] Collected {len(file_pages)} candidate Wikimedia File pages.")
+        # 1. Primary source: Wikimedia Commons (respectful rate limit, skip already-visited pages)
+        seen_page_urls = {r["page_url"] for r in rows}
+        file_pages = _collect_wikimedia_file_pages(
+            page, cfg, robots, max_candidates=320
+        )
+        print(f"[Scrape] Collected {len(file_pages)} candidate Wikimedia File pages.")
+
+        consecutive_failures = 0
+        pbar = tqdm(file_pages, desc="Downloading Wikimedia images")
+        for file_url in pbar:
+            if len(rows) >= cfg.target_num_images or consecutive_failures >= 15:
+                break
+            if file_url in seen_page_urls:
+                continue
+
+            meta = _extract_wikimedia_file_metadata(page, file_url, cfg, robots)
+            if meta is None or meta["image_url"] in seen_urls:
+                continue
+
+            raw_bytes = _download_with_retries(context, meta["image_url"], cfg, robots)
+            if raw_bytes is None:
+                consecutive_failures += 1
+                continue
 
             consecutive_failures = 0
-            pbar = tqdm(file_pages, desc="Downloading Wikimedia images")
-            for file_url in pbar:
-                if len(rows) >= wikimedia_cap or consecutive_failures >= 6:
-                    break
+            updated_idx = _save_verified_image(
+                meta, raw_bytes, cfg, rows, seen_hashes, seen_urls, next_index
+            )
+            if updated_idx is not None:
+                next_index = updated_idx
+                seen_page_urls.add(file_url)
+                pbar.set_postfix(saved=len(rows))
 
-                meta = _extract_wikimedia_file_metadata(page, file_url, cfg, robots)
-                if meta is None or meta["image_url"] in seen_urls:
-                    continue
-
-                raw_bytes = _download_with_retries(context, meta["image_url"], cfg, robots)
-                if raw_bytes is None:
-                    consecutive_failures += 1
-                    continue
-
-                consecutive_failures = 0
-                updated_idx = _save_verified_image(
-                    meta, raw_bytes, cfg, rows, seen_hashes, seen_urls, next_index
-                )
-                if updated_idx is not None:
-                    next_index = updated_idx
-                    pbar.set_postfix(saved=len(rows))
-
-            save_sources_csv(cfg, rows)
+        save_sources_csv(cfg, rows)
 
         # 2. Secondary open source: Pexels (fast CDN, robots.txt allowed)
         if len(rows) < cfg.target_num_images:
@@ -762,6 +771,9 @@ def annotate_with_grounding_dino(
         f"(box_thresh={cfg.box_threshold}, text_thresh={cfg.text_threshold})..."
     )
     processor = AutoProcessor.from_pretrained(cfg.grounding_dino_model)
+    if device.type == "cpu":
+        # Keep CPU auto-labeling practical (~8s/img vs ~22s/img) while preserving accuracy.
+        processor.image_processor.size = {"shortest_edge": 480, "longest_edge": 640}
     model = AutoModelForZeroShotObjectDetection.from_pretrained(
         cfg.grounding_dino_model
     ).to(device)
