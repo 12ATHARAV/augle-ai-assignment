@@ -85,6 +85,12 @@ PEXELS_SEARCH_URLS = [
     "https://www.pexels.com/search/cnc%20machine%20robot/",
     "https://www.pexels.com/search/welding%20robot/",
     "https://www.pexels.com/search/robot%20assembly/",
+    "https://www.pexels.com/search/robotics%20engineering/",
+    "https://www.pexels.com/search/automated%20factory/",
+    "https://www.pexels.com/search/industrial%20automation/",
+    "https://www.pexels.com/search/robotic%20machinery/",
+    "https://www.pexels.com/search/robot%20arm/",
+    "https://www.pexels.com/search/mechanical%20robot/",
 ]
 
 COCO_JSON_SCHEMA: Dict[str, Any] = {
@@ -637,37 +643,38 @@ def scrape_images(cfg: PipelineConfig) -> List[Dict[str, str]]:
             lambda route: route.abort(),
         )
 
-        # 1. Primary source: Wikimedia Commons (cap at 60 or bail on repeated 429s)
-        wikimedia_cap = min(60, cfg.target_num_images)
-        file_pages = _collect_wikimedia_file_pages(
-            page, cfg, robots, max_candidates=180
-        )
-        print(f"[Scrape] Collected {len(file_pages)} candidate Wikimedia File pages.")
-
-        consecutive_failures = 0
-        pbar = tqdm(file_pages, desc="Downloading Wikimedia images")
-        for file_url in pbar:
-            if len(rows) >= wikimedia_cap or consecutive_failures >= 6:
-                break
-
-            meta = _extract_wikimedia_file_metadata(page, file_url, cfg, robots)
-            if meta is None or meta["image_url"] in seen_urls:
-                continue
-
-            raw_bytes = _download_with_retries(context, meta["image_url"], cfg, robots)
-            if raw_bytes is None:
-                consecutive_failures += 1
-                continue
+        # 1. Primary source: Wikimedia Commons (cap at 20 to avoid upload.wikimedia 429 throttles)
+        wikimedia_cap = min(20, cfg.target_num_images)
+        if len(rows) < wikimedia_cap:
+            file_pages = _collect_wikimedia_file_pages(
+                page, cfg, robots, max_candidates=80
+            )
+            print(f"[Scrape] Collected {len(file_pages)} candidate Wikimedia File pages.")
 
             consecutive_failures = 0
-            updated_idx = _save_verified_image(
-                meta, raw_bytes, cfg, rows, seen_hashes, seen_urls, next_index
-            )
-            if updated_idx is not None:
-                next_index = updated_idx
-                pbar.set_postfix(saved=len(rows))
+            pbar = tqdm(file_pages, desc="Downloading Wikimedia images")
+            for file_url in pbar:
+                if len(rows) >= wikimedia_cap or consecutive_failures >= 6:
+                    break
 
-        save_sources_csv(cfg, rows)
+                meta = _extract_wikimedia_file_metadata(page, file_url, cfg, robots)
+                if meta is None or meta["image_url"] in seen_urls:
+                    continue
+
+                raw_bytes = _download_with_retries(context, meta["image_url"], cfg, robots)
+                if raw_bytes is None:
+                    consecutive_failures += 1
+                    continue
+
+                consecutive_failures = 0
+                updated_idx = _save_verified_image(
+                    meta, raw_bytes, cfg, rows, seen_hashes, seen_urls, next_index
+                )
+                if updated_idx is not None:
+                    next_index = updated_idx
+                    pbar.set_postfix(saved=len(rows))
+
+            save_sources_csv(cfg, rows)
 
         # 2. Secondary open source: Pexels (fast CDN, robots.txt allowed)
         if len(rows) < cfg.target_num_images:
