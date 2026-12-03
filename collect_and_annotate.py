@@ -70,10 +70,22 @@ WIKIMEDIA_CATEGORIES = [
 ]
 
 WIKIMEDIA_SEARCHES = [
-    "https://commons.wikimedia.org/w/index.php?search=industrial+robotic+arm&title=Special:MediaSearch&type=image",
-    "https://commons.wikimedia.org/w/index.php?search=robotic+arm+factory&title=Special:MediaSearch&type=image",
-    "https://commons.wikimedia.org/w/index.php?search=robotic+gripper&title=Special:MediaSearch&type=image",
-    "https://commons.wikimedia.org/w/index.php?search=assembly+robot+arm&title=Special:MediaSearch&type=image",
+    (
+        "https://commons.wikimedia.org/w/index.php"
+        "?search=industrial+robotic+arm&title=Special:MediaSearch&type=image"
+    ),
+    (
+        "https://commons.wikimedia.org/w/index.php"
+        "?search=robotic+arm+factory&title=Special:MediaSearch&type=image"
+    ),
+    (
+        "https://commons.wikimedia.org/w/index.php"
+        "?search=robotic+gripper&title=Special:MediaSearch&type=image"
+    ),
+    (
+        "https://commons.wikimedia.org/w/index.php"
+        "?search=assembly+robot+arm&title=Special:MediaSearch&type=image"
+    ),
 ]
 
 UNSPLASH_FALLBACK_URLS = [
@@ -322,7 +334,9 @@ def _collect_wikimedia_file_pages(
             if next_link.count() > 0 and len(file_urls) < max_candidates:
                 next_href = next_link.get_attribute("href")
                 if next_href:
-                    next_full = urllib.parse.urljoin("https://commons.wikimedia.org", next_href)
+                    next_full = urllib.parse.urljoin(
+                        "https://commons.wikimedia.org", next_href
+                    )
                     if next_full not in visited_pages:
                         category_queue.append((next_full, depth))
         except Exception:
@@ -527,7 +541,9 @@ def _collect_pexels_images(
     return records
 
 
-def load_existing_sources(cfg: PipelineConfig) -> Tuple[List[Dict[str, str]], Set[str], Set[str]]:
+def load_existing_sources(
+    cfg: PipelineConfig,
+) -> Tuple[List[Dict[str, str]], Set[str], Set[str]]:
     """Load existing sources.csv entries for resumable, deduplicated scraping."""
     rows: List[Dict[str, str]] = []
     seen_hashes: Set[str] = set()
@@ -640,9 +656,7 @@ def scrape_images(cfg: PipelineConfig) -> List[Dict[str, str]]:
         # 1. Primary source: Wikimedia Commons (static full-res files, polite delay)
         seen_page_urls = {r["page_url"] for r in rows}
         if len(rows) < cfg.target_num_images:
-            file_pages = _collect_wikimedia_file_pages(
-                page, cfg, robots, max_candidates=320
-            )
+            file_pages = _collect_wikimedia_file_pages(page, cfg, robots, max_candidates=320)
             print(f"[Scrape] Collected {len(file_pages)} candidate Wikimedia File pages.")
 
             consecutive_failures = 0
@@ -677,9 +691,7 @@ def scrape_images(cfg: PipelineConfig) -> List[Dict[str, str]]:
         if len(rows) < cfg.target_num_images:
             needed = cfg.target_num_images - len(rows)
             print(f"[Scrape] Saved {len(rows)} so far; scraping Pexels for {needed}+ more...")
-            pexels_items = _collect_pexels_images(
-                page, cfg, robots, max_urls=needed * 2
-            )
+            pexels_items = _collect_pexels_images(page, cfg, robots, max_urls=needed * 2)
             print(f"[Scrape] Collected {len(pexels_items)} candidate Pexels images.")
             pbar_px = tqdm(pexels_items, desc="Downloading Pexels images")
             for meta in pbar_px:
@@ -687,9 +699,7 @@ def scrape_images(cfg: PipelineConfig) -> List[Dict[str, str]]:
                     break
                 if meta["image_url"] in seen_urls:
                     continue
-                raw_bytes = _download_with_retries(
-                    context, meta["image_url"], cfg, robots
-                )
+                raw_bytes = _download_with_retries(context, meta["image_url"], cfg, robots)
                 if raw_bytes is None:
                     continue
                 updated_idx = _save_verified_image(
@@ -703,17 +713,13 @@ def scrape_images(cfg: PipelineConfig) -> List[Dict[str, str]]:
         if len(rows) < cfg.target_num_images:
             needed = cfg.target_num_images - len(rows)
             print(f"[Scrape] Need {needed} more images; trying Unsplash fallback...")
-            fallback_items = _collect_unsplash_fallback(
-                page, cfg, robots, max_urls=needed * 2
-            )
+            fallback_items = _collect_unsplash_fallback(page, cfg, robots, max_urls=needed * 2)
             for meta in tqdm(fallback_items, desc="Downloading Unsplash images"):
                 if len(rows) >= cfg.target_num_images:
                     break
                 if meta["image_url"] in seen_urls:
                     continue
-                raw_bytes = _download_with_retries(
-                    context, meta["image_url"], cfg, robots
-                )
+                raw_bytes = _download_with_retries(context, meta["image_url"], cfg, robots)
                 if raw_bytes is None:
                     continue
                 updated_idx = _save_verified_image(
@@ -762,9 +768,9 @@ def annotate_with_grounding_dino(
     if device.type == "cpu":
         # Keep CPU auto-labeling practical (~8s/img vs ~22s/img) while preserving accuracy.
         processor.image_processor.size = {"shortest_edge": 480, "longest_edge": 640}
-    model = AutoModelForZeroShotObjectDetection.from_pretrained(
-        cfg.grounding_dino_model
-    ).to(device)
+    model = AutoModelForZeroShotObjectDetection.from_pretrained(cfg.grounding_dino_model).to(
+        device
+    )
     model.eval()
 
     # Use one crisp canonical prompt phrase per class for clean label matching.
@@ -808,9 +814,9 @@ def annotate_with_grounding_dino(
             }
         )
 
-        inputs = processor(
-            images=pil_img, text=text_labels_batch, return_tensors="pt"
-        ).to(device)
+        inputs = processor(images=pil_img, text=text_labels_batch, return_tensors="pt").to(
+            device
+        )
         with torch.no_grad():
             outputs = model(**inputs)
 
@@ -924,7 +930,9 @@ def split_coco_train_val(
     train_anns = [a for a in coco_dict["annotations"] if a["image_id"] in train_ids]
     val_anns = [a for a in coco_dict["annotations"] if a["image_id"] in val_ids]
 
-    def _subset(sub_imgs: List[Dict[str, Any]], sub_anns: List[Dict[str, Any]]) -> Dict[str, Any]:
+    def _subset(
+        sub_imgs: List[Dict[str, Any]], sub_anns: List[Dict[str, Any]]
+    ) -> Dict[str, Any]:
         return {
             "info": coco_dict["info"],
             "licenses": coco_dict["licenses"],
@@ -976,9 +984,7 @@ def validate_coco(coco_path: Path, raw_dir: Optional[Path] = None) -> None:
         ann_ids.add(aid)
 
         if ann["image_id"] not in image_map:
-            raise ValueError(
-                f"Annotation {aid} references unknown image_id {ann['image_id']}"
-            )
+            raise ValueError(f"Annotation {aid} references unknown image_id {ann['image_id']}")
         if ann["category_id"] not in category_ids:
             raise ValueError(
                 f"Annotation {aid} references unknown category_id {ann['category_id']}"
@@ -992,7 +998,8 @@ def validate_coco(coco_path: Path, raw_dir: Optional[Path] = None) -> None:
             raise ValueError(f"Annotation {aid} has negative bbox origin: {ann['bbox']}")
         if x + w > img["width"] + 1e-2 or y + h > img["height"] + 1e-2:
             raise ValueError(
-                f"Annotation {aid} exceeds image bounds ({img['width']}x{img['height']}): {ann['bbox']}"
+                f"Annotation {aid} exceeds image bounds "
+                f"({img['width']}x{img['height']}): {ann['bbox']}"
             )
 
         expected_area = w * h
@@ -1026,9 +1033,9 @@ def save_label_samples(
         old_file.unlink()
 
     palette = {
-        1: (46, 204, 113),   # robotic_arm: green
-        2: (52, 152, 219),   # gripper: blue/orange in BGR
-        3: (0, 165, 255),    # base_pedestal: orange
+        1: (46, 204, 113),  # robotic_arm: green
+        2: (52, 152, 219),  # gripper: blue/orange in BGR
+        3: (0, 165, 255),  # base_pedestal: orange
     }
     id_to_name = cfg.id_to_name
 
@@ -1057,7 +1064,9 @@ def save_label_samples(
         h, w = bgr.shape[:2]
         scale = min(1.0, 960.0 / max(h, w))
         if scale < 1.0:
-            bgr = cv2.resize(bgr, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
+            bgr = cv2.resize(
+                bgr, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA
+            )
 
         for ann in anns_by_img.get(img_meta["id"], []):
             bx, by, bw, bh = [v * scale for v in ann["bbox"]]
@@ -1090,7 +1099,10 @@ def save_label_samples(
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Phase 1: Scrape industrial robotic arm images & auto-annotate with Grounding DINO."
+        description=(
+            "Phase 1: Scrape industrial robotic arm images & "
+            "auto-annotate with Grounding DINO."
+        )
     )
     parser.add_argument("--target-images", type=int, default=160)
     parser.add_argument("--min-short-side", type=int, default=800)
@@ -1132,9 +1144,7 @@ def main() -> None:
     with cfg.instances_json_path.open("w", encoding="utf-8") as f:
         json.dump(coco_dict, f, indent=2)
 
-    train_dict, val_dict = split_coco_train_val(
-        coco_dict, cfg.train_split_ratio, cfg.seed
-    )
+    train_dict, val_dict = split_coco_train_val(coco_dict, cfg.train_split_ratio, cfg.seed)
     with cfg.train_json_path.open("w", encoding="utf-8") as f:
         json.dump(train_dict, f, indent=2)
     with cfg.val_json_path.open("w", encoding="utf-8") as f:

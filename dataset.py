@@ -230,8 +230,7 @@ def apply_photometric_jitter(
 ) -> np.ndarray:
     """Adjust image contrast and brightness in RGB uint8 space."""
     shifted = (
-        image_rgb.astype(np.float32) * float(contrast_factor)
-        + float(brightness_delta) * 255.0
+        image_rgb.astype(np.float32) * float(contrast_factor) + float(brightness_delta) * 255.0
     )
     return np.clip(shifted, 0.0, 255.0).astype(np.uint8)
 
@@ -384,9 +383,7 @@ class CocoDetectionDataset(Dataset):
                 min_visibility=self.cfg.min_bbox_visibility,
                 min_pixels=self.cfg.min_aug_box_pixels,
             )
-            brightness = random.uniform(
-                -self.cfg.brightness_delta, self.cfg.brightness_delta
-            )
+            brightness = random.uniform(-self.cfg.brightness_delta, self.cfg.brightness_delta)
             contrast = random.uniform(*self.cfg.contrast_range)
             lb_img = apply_photometric_jitter(lb_img, brightness, contrast)
 
@@ -423,9 +420,9 @@ def render_annotated_image(
     """Draw boxes on a normalized CHW tensor and return an HWC uint8 RGB array."""
     rgb = denormalize_to_rgb(image_tensor, cfg.norm_mean, cfg.norm_std).copy()
     palette = {
-        0: (46, 204, 113),   # robotic_arm
-        1: (52, 152, 219),   # gripper
-        2: (255, 165, 0),    # base_pedestal
+        0: (46, 204, 113),  # robotic_arm
+        1: (52, 152, 219),  # gripper
+        2: (255, 165, 0),  # base_pedestal
     }
     idx_to_name = {idx: cat.name for idx, cat in enumerate(cfg.categories)}
 

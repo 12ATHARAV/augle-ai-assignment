@@ -181,7 +181,9 @@ class RobotArmDetector(nn.Module):
     def _init_weights(self) -> None:
         for m in self.modules():
             if isinstance(m, nn.Conv2d):
-                nn.init.kaiming_normal_(m.weight, a=0.1, mode="fan_out", nonlinearity="leaky_relu")
+                nn.init.kaiming_normal_(
+                    m.weight, a=0.1, mode="fan_out", nonlinearity="leaky_relu"
+                )
                 if m.bias is not None:
                     nn.init.zeros_(m.bias)
             elif isinstance(m, nn.BatchNorm2d):
@@ -211,11 +213,15 @@ def assign_targets(
         pos_mask: BoolTensor (B, S, S) marking responsible cells.
     """
     batch_size = len(targets)
-    target_obj = torch.zeros((batch_size, grid_size, grid_size), dtype=torch.float32, device=device)
+    target_obj = torch.zeros(
+        (batch_size, grid_size, grid_size), dtype=torch.float32, device=device
+    )
     target_xyxy = torch.zeros(
         (batch_size, grid_size, grid_size, 4), dtype=torch.float32, device=device
     )
-    target_cls = torch.zeros((batch_size, grid_size, grid_size), dtype=torch.long, device=device)
+    target_cls = torch.zeros(
+        (batch_size, grid_size, grid_size), dtype=torch.long, device=device
+    )
     pos_mask = torch.zeros((batch_size, grid_size, grid_size), dtype=torch.bool, device=device)
 
     stride = float(img_size) / float(grid_size)
@@ -536,13 +542,13 @@ def run_overfit_sanity_check(
     subset_size: int = 8,
 ) -> Dict[str, Any]:
     """Train briefly on 8 fixed images without augmentations to verify loss -> ~0."""
-    print(f"\n[Sanity Check] Overfitting {subset_size} images for {steps} steps on {device}...")
+    print(
+        f"\n[Sanity Check] Overfitting {subset_size} images for {steps} steps on {device}..."
+    )
     ds = CocoDetectionDataset(cfg.train_json_path, cfg.raw_dir, cfg, augment=False)
     n = min(subset_size, len(ds))
     sub = Subset(ds, list(range(n)))
-    loader = DataLoader(
-        sub, batch_size=n, shuffle=False, collate_fn=detection_collate_fn
-    )
+    loader = DataLoader(sub, batch_size=n, shuffle=False, collate_fn=detection_collate_fn)
     # Cache the single fixed 8-image batch in memory so we don't re-decode JPEGs every step.
     fixed_images, fixed_targets = next(iter(loader))
     fixed_images = fixed_images.to(device)
@@ -583,7 +589,9 @@ def run_overfit_sanity_check(
     }
 
 
-def train_pipeline(cfg: PipelineConfig, use_wandb: bool = False, run_overfit: bool = True) -> None:
+def train_pipeline(
+    cfg: PipelineConfig, use_wandb: bool = False, run_overfit: bool = True
+) -> None:
     """Run full Phase 2 training, evaluation, logging, and checkpointing."""
     seed_everything(cfg.seed)
     device = get_device()
@@ -652,7 +660,9 @@ def train_pipeline(cfg: PipelineConfig, use_wandb: bool = False, run_overfit: bo
                 mode="offline",
             )
         except Exception as exc:
-            print(f"[Warn] W&B requested but unavailable ({exc}); continuing with TensorBoard.")
+            print(
+                f"[Warn] W&B requested but unavailable ({exc}); continuing with TensorBoard."
+            )
 
     epoch_history: List[Dict[str, Any]] = []
     start_time = time.time()
@@ -768,7 +778,8 @@ def train_pipeline(cfg: PipelineConfig, use_wandb: bool = False, run_overfit: bo
         if early_stopper.should_stop:
             print(
                 f"[EarlyStopping] Triggered at epoch {epoch} "
-                f"(best epoch={early_stopper.best_epoch}, best val_loss={early_stopper.best_loss:.4f})."
+                f"(best epoch={early_stopper.best_epoch}, "
+                f"best val_loss={early_stopper.best_loss:.4f})."
             )
             break
 

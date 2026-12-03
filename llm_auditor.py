@@ -44,9 +44,7 @@ class DatasetAuditTools:
         self._train = self._load_json(cfg.train_json_path)
         self._val = self._load_json(cfg.val_json_path)
         self._metrics = (
-            self._load_json(cfg.metrics_log_path)
-            if cfg.metrics_log_path.exists()
-            else None
+            self._load_json(cfg.metrics_log_path) if cfg.metrics_log_path.exists() else None
         )
 
         self.image_by_id: Dict[int, Dict[str, Any]] = {
@@ -118,13 +116,10 @@ class DatasetAuditTools:
 
         total = sum(counts.values())
         percentages = {
-            k: round((v / total) * 100.0, 2) if total > 0 else 0.0
-            for k, v in counts.items()
+            k: round((v / total) * 100.0, 2) if total > 0 else 0.0 for k, v in counts.items()
         }
         nonzero = [v for v in counts.values() if v > 0]
-        imbalance_ratio = (
-            round(max(nonzero) / min(nonzero), 2) if len(nonzero) >= 2 else 1.0
-        )
+        imbalance_ratio = round(max(nonzero) / min(nonzero), 2) if len(nonzero) >= 2 else 1.0
 
         train_counts: Dict[str, int] = {name: 0 for name in self.cat_by_id.values()}
         for ann in self._train["annotations"]:
@@ -155,10 +150,9 @@ class DatasetAuditTools:
         if category is not None and category.strip():
             key = category.strip().lower()
             if key not in self.name_to_cat_id:
+                valid = list(self.cat_by_id.values())
                 return json.dumps(
-                    {
-                        "error": f"Unknown category '{category}'. Valid categories: {list(self.cat_by_id.values())}"
-                    }
+                    {"error": f"Unknown category '{category}'. Valid categories: {valid}"}
                 )
             target_cid = self.name_to_cat_id[key]
 
@@ -201,7 +195,10 @@ class DatasetAuditTools:
         if self._metrics is None:
             return json.dumps(
                 {
-                    "error": f"Training metrics file not found at {self.cfg.metrics_log_path}. Run train.py first."
+                    "error": (
+                        f"Training metrics file not found at {self.cfg.metrics_log_path}. "
+                        "Run train.py first."
+                    )
                 }
             )
 
@@ -231,9 +228,7 @@ class DatasetAuditTools:
             "final_train_loss": final_ep["train_loss"],
             "final_val_loss": final_ep["val_loss"],
             "final_val_map50": final_ep["val_map50"],
-            "final_overfitting_gap": round(
-                final_ep["val_loss"] - final_ep["train_loss"], 4
-            ),
+            "final_overfitting_gap": round(final_ep["val_loss"] - final_ep["train_loss"], 4),
             "training_seconds": self._metrics.get("training_seconds"),
             "overfit_sanity_check": self._metrics.get("overfit_sanity_check"),
         }
@@ -269,7 +264,9 @@ TOOL_SCHEMAS: List[Dict[str, Any]] = [
                 "properties": {
                     "max_area_ratio": {
                         "type": "number",
-                        "description": "Maximum box_area / image_area ratio threshold (default 0.01).",
+                        "description": (
+                            "Maximum box_area / image_area ratio threshold (default 0.01)."
+                        ),
                     },
                     "min_pixels": {
                         "type": "number",
@@ -394,12 +391,13 @@ def build_semantic_chunks(cfg: PipelineConfig) -> List[Tuple[str, str, Dict[str,
                 / float(img_by_id[a["image_id"]]["width"] * img_by_id[a["image_id"]]["height"])
                 for a in cat_anns
             ]
-            sample_files = sorted(
-                {img_by_id[a["image_id"]]["file_name"] for a in cat_anns}
-            )[:6]
+            sample_files = sorted({img_by_id[a["image_id"]]["file_name"] for a in cat_anns})[
+                :6
+            ]
+            pct = len(cat_anns) / max(1, len(instances["annotations"])) * 100
             cat_text = (
                 f"Category Summary [{cname}] (category_id={cid}): "
-                f"{len(cat_anns)} annotations ({len(cat_anns) / max(1, len(instances['annotations'])) * 100:.1f}% of dataset). "
+                f"{len(cat_anns)} annotations ({pct:.1f}% of dataset). "
                 f"Pixel area min={min(areas):.1f}, median={statistics.median(areas):.1f}, "
                 f"mean={statistics.mean(areas):.1f}, max={max(areas):.1f}. "
                 f"Mean image area ratio={statistics.mean(ratios):.4f}. "
@@ -411,7 +409,11 @@ def build_semantic_chunks(cfg: PipelineConfig) -> List[Tuple[str, str, Dict[str,
             (
                 f"chunk_category_{cid}",
                 cat_text,
-                {"chunk_type": "category_summary", "category": cname, "source": "instances.json"},
+                {
+                    "chunk_type": "category_summary",
+                    "category": cname,
+                    "source": "instances.json",
+                },
             )
         )
 
@@ -464,8 +466,10 @@ def build_semantic_chunks(cfg: PipelineConfig) -> List[Tuple[str, str, Dict[str,
             f"device={metrics.get('device')}, params={metrics.get('trainable_params')}, "
             f"epochs_completed={metrics.get('epochs_completed')}, "
             f"early_stopped={metrics.get('early_stopped')}, "
-            f"best_val_loss={metrics.get('best_val_loss')} at epoch {metrics.get('best_val_loss_epoch')}, "
-            f"best_val_map50={metrics.get('best_val_map50')} at epoch {metrics.get('best_val_map50_epoch')}, "
+            f"best_val_loss={metrics.get('best_val_loss')} "
+            f"at epoch {metrics.get('best_val_loss_epoch')}, "
+            f"best_val_map50={metrics.get('best_val_map50')} "
+            f"at epoch {metrics.get('best_val_map50_epoch')}, "
             f"training_seconds={metrics.get('training_seconds')}. "
             f"8-image overfit sanity check: initial_loss={overfit.get('initial_loss')}, "
             f"final_loss={overfit.get('final_loss')}."
@@ -570,12 +574,22 @@ class AuditorVectorStore:
 # 3. Agentic RAG Loop (Groq + Gemini free-tier providers)
 # ---------------------------------------------------------------------------
 
-SYSTEM_PROMPT = """You are a precise ML Data & Training Auditor for an industrial robotic arms object detection pipeline.
-Rules:
-1. Ground every factual claim in either the retrieved RAG context chunks or exact Python tool outputs.
-2. NEVER perform arithmetic, counting, averaging, or filtering in your head. Whenever a question asks about counts, percentages, class imbalance, bounding box area stats, small boxes, or training metrics/overfitting, ALWAYS call the appropriate tool (`find_small_boxes`, `class_distribution`, `bbox_area_stats`, `get_training_summary`).
-3. If the retrieved RAG context chunks already give concrete image-level facts (filenames, resolutions, classes) and no statistical aggregation is required, answer directly from the chunks and cite the chunk IDs.
-4. Always cite the chunk IDs or tool names that support your conclusions."""
+SYSTEM_PROMPT = (
+    "You are a precise ML Data & Training Auditor for an industrial robotic arms "
+    "object detection pipeline.\n"
+    "Rules:\n"
+    "1. Ground every factual claim in either the retrieved RAG context chunks or "
+    "exact Python tool outputs.\n"
+    "2. NEVER perform arithmetic, counting, averaging, or filtering in your head. "
+    "Whenever a question asks about counts, percentages, class imbalance, bounding box "
+    "area stats, small boxes, or training metrics/overfitting, ALWAYS call the "
+    "appropriate tool (`find_small_boxes`, `class_distribution`, `bbox_area_stats`, "
+    "`get_training_summary`).\n"
+    "3. If the retrieved RAG context chunks already give concrete image-level facts "
+    "(filenames, resolutions, classes) and no statistical aggregation is required, "
+    "answer directly from the chunks and cite the chunk IDs.\n"
+    "4. Always cite the chunk IDs or tool names that support your conclusions."
+)
 
 
 def _run_groq_agent(
@@ -591,16 +605,13 @@ def _run_groq_agent(
     model_name = os.getenv("GROQ_MODEL", cfg.default_groq_model)
     client = Groq(api_key=api_key)
 
-    context_block = "\n".join(
-        f"- [{c['chunk_id']}] {c['text']}" for c in retrieved
-    )
+    context_block = "\n".join(f"- [{c['chunk_id']}] {c['text']}" for c in retrieved)
     messages: List[Dict[str, Any]] = [
         {"role": "system", "content": SYSTEM_PROMPT},
         {
             "role": "user",
             "content": (
-                f"Retrieved Context Chunks:\n{context_block}\n\n"
-                f"User Question: {query}"
+                f"Retrieved Context Chunks:\n{context_block}\n\n" f"User Question: {query}"
             ),
         },
     ]
@@ -713,13 +724,8 @@ def _run_gemini_agent(
         """Get training metrics summary from outputs/metrics_log.json."""
         return tools.get_training_summary()
 
-    context_block = "\n".join(
-        f"- [{c['chunk_id']}] {c['text']}" for c in retrieved
-    )
-    prompt = (
-        f"Retrieved Context Chunks:\n{context_block}\n\n"
-        f"User Question: {query}"
-    )
+    context_block = "\n".join(f"- [{c['chunk_id']}] {c['text']}" for c in retrieved)
+    prompt = f"Retrieved Context Chunks:\n{context_block}\n\n" f"User Question: {query}"
 
     tool_trace: List[Dict[str, Any]] = []
     # Use manual function-calling loop so we capture exact tool trace transparently
@@ -734,7 +740,9 @@ def _run_gemini_agent(
         for fn in fn_map.values()
     ]
     gemini_tools = [types.Tool(function_declarations=declarations)]
-    contents: List[Any] = [types.Content(role="user", parts=[types.Part.from_text(text=prompt)])]
+    contents: List[Any] = [
+        types.Content(role="user", parts=[types.Part.from_text(text=prompt)])
+    ]
     final_answer = ""
 
     for iteration in range(1, cfg.max_agent_iterations + 1):
@@ -814,7 +822,9 @@ def run_query(
 
 def format_result_markdown(result: Dict[str, Any], index: Optional[int] = None) -> str:
     """Format a complete query trace (chunks, tools, answer) in Markdown."""
-    header = f"## Query {index}: {result['query']}" if index else f"## Query: {result['query']}"
+    header = (
+        f"## Query {index}: {result['query']}" if index else f"## Query: {result['query']}"
+    )
     lines = [header, f"**Provider:** `{result['provider']}`", ""]
 
     lines.append("### Retrieved Context Chunks")
@@ -832,7 +842,9 @@ def format_result_markdown(result: Dict[str, Any], index: Optional[int] = None) 
             lines.append(tc["result"])
             lines.append("```")
     else:
-        lines.append("_No tool calls triggered (answered directly from retrieved RAG chunks)._")
+        lines.append(
+            "_No tool calls triggered (answered directly from retrieved RAG chunks)._"
+        )
     lines.append("")
 
     lines.append("### Final Answer")
@@ -891,7 +903,10 @@ def run_demo(
     md_sections = [
         "# Agentic RAG Data Auditor — Demo Run Transcript",
         "",
-        f"Embedding model: `{cfg.embed_model}` | Vector store: `ChromaDB ({cfg.chroma_dir_rel})` | Top-k: `{cfg.top_k}`",
+        (
+            f"Embedding model: `{cfg.embed_model}` | "
+            f"Vector store: `ChromaDB ({cfg.chroma_dir_rel})` | Top-k: `{cfg.top_k}`"
+        ),
         "",
     ]
 

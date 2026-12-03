@@ -13,7 +13,9 @@ from dataset import (
 
 
 def test_identity_transform_preserves_boxes() -> None:
-    boxes = np.array([[20.0, 40.0, 140.0, 200.0], [180.0, 50.0, 290.0, 260.0]], dtype=np.float32)
+    boxes = np.array(
+        [[20.0, 40.0, 140.0, 200.0], [180.0, 50.0, 290.0, 260.0]], dtype=np.float32
+    )
     labels = np.array([0, 2], dtype=np.int64)
     affine_m = build_affine_matrix(width=320, height=320)
 
@@ -37,7 +39,7 @@ def test_horizontal_flip_reflects_x_coordinates() -> None:
 
 def test_known_90deg_rotation_and_half_scale() -> None:
     width, height = 200, 200
-    # Box centered at (150, 100) with size 40x20 -> relative to center (100, 100): dx in [30, 70], dy in [-10, 10]
+    # Box centered at (150, 100), size 40x20; relative to center (100,100): dx [30,70], dy [-10,10]
     boxes = np.array([[130.0, 90.0, 170.0, 110.0]], dtype=np.float32)
     labels = np.array([0], dtype=np.int64)
 
@@ -48,7 +50,7 @@ def test_known_90deg_rotation_and_half_scale() -> None:
     assert np.allclose(out_scale, [[115.0, 95.0, 135.0, 105.0]], atol=1e-4)
 
     # Now 90 deg rotation + 0.5 scale:
-    # (dx, dy) -> (-dy*0.5, dx*0.5) => dx' in [-5, 5], dy' in [15, 35] => x in [95, 105], y in [115, 135]
+    # (dx, dy) -> (-dy*0.5, dx*0.5) => x in [95, 105], y in [115, 135]
     m_rot_scale = build_affine_matrix(width=width, height=height, angle_deg=90.0, scale=0.5)
     out_rs, _ = transform_bboxes_affine(boxes, labels, m_rot_scale, width, height)
     assert np.allclose(out_rs, [[95.0, 115.0, 105.0, 135.0]], atol=1e-3)
@@ -56,7 +58,7 @@ def test_known_90deg_rotation_and_half_scale() -> None:
 
 def test_clipping_keeps_partially_visible_box_inside_bounds() -> None:
     width, height = 320, 320
-    # Shift right by +40px so a box [240, 100, 310, 200] becomes [280, 100, 350, 200] -> clipped to [280, 100, 320, 200]
+    # Shift +40px right: [240, 100, 310, 200] -> [280, 100, 350, 200] -> [280, 100, 320, 200]
     # Clipped width=40 out of 70 (~57% visible >= 0.25)
     boxes = np.array([[240.0, 100.0, 310.0, 200.0]], dtype=np.float32)
     labels = np.array([0], dtype=np.int64)
@@ -73,10 +75,15 @@ def test_degenerate_and_mostly_clipped_boxes_are_dropped() -> None:
     width, height = 320, 320
     boxes = np.array(
         [
-            [290.0, 50.0, 318.0, 150.0],   # Shifted +25px -> only 3px inside (vis < 0.25) -> DROP
+            [
+                290.0,
+                50.0,
+                318.0,
+                150.0,
+            ],  # Shifted +25px -> only 3px inside (vis < 0.25) -> DROP
             [100.0, 100.0, 102.0, 150.0],  # Only 2px wide (< min_pixels=4) -> DROP
-            [50.0, 50.0, 50.0, 100.0],     # Zero-width degenerate -> DROP
-            [80.0, 80.0, 160.0, 160.0],    # Valid box -> KEEP
+            [50.0, 50.0, 50.0, 100.0],  # Zero-width degenerate -> DROP
+            [80.0, 80.0, 160.0, 160.0],  # Valid box -> KEEP
         ],
         dtype=np.float32,
     )

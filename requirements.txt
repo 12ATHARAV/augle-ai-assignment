@@ -1,0 +1,31 @@
+# Tested on Python 3.12.7 (Windows x64). Python >=3.10 recommended.
+# Generated from the verified working environment via `pip freeze`.
+
+# Core ML & Vision
+numpy==2.4.6
+opencv-python==5.0.0.93
+pillow==11.1.0
+torch==2.8.0
+torchvision==0.23.0
+transformers==4.55.0
+
+# Phase 1: Scraping & COCO Validation
+jsonschema==4.23.0
+playwright==1.65.3
+pycocotools==2.0.11
+tqdm==4.67.1
+
+# Phase 2: Experiment Tracking
+tensorboard==2.22.0
+
+# Phase 3: Agentic RAG & Free LLM APIs
+chromadb==1.5.9
+google-genai==1.67.0
+groq==0.31.0
+python-dotenv==1.2.2
+sentence-transformers==5.1.0
+
+# Testing & Formatting
+black==26.10.1
+flake8==7.5.0
+pytest==8.3.5
