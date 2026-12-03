@@ -406,7 +406,7 @@ def decode_predictions(
             kept_indices.extend(cls_mask[keep_cls].tolist())
 
         kept_t = torch.tensor(kept_indices, dtype=torch.long)
-        order = torch.argsort(b_scores[kept_t], descending=True)
+        order = torch.argsort(b_scores[kept_t], descending=True)[:50]
         final_idx = kept_t[order]
         outputs.append(
             {

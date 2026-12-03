@@ -12,6 +12,7 @@ venv/
 
 # Raw & processed images / large datasets (keep small sample visualizations or JSONs only if desired; ignore raw images & weights)
 data/raw/
+!data/raw/sources.csv
 data/images/
 *.jpg
 *.jpeg

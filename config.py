@@ -150,7 +150,7 @@ class PipelineConfig:
     lambda_box: float = 5.0
     lambda_cls: float = 1.0
     pos_obj_weight: float = 4.0
-    eval_conf_threshold: float = 0.25
+    eval_conf_threshold: float = 0.05
     eval_nms_iou: float = 0.50
     num_workers: int = 0
 
