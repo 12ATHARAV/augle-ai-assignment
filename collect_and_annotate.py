@@ -76,6 +76,17 @@ UNSPLASH_FALLBACK_URLS = [
     "https://unsplash.com/s/photos/industrial-robot",
 ]
 
+PEXELS_SEARCH_URLS = [
+    "https://www.pexels.com/search/robotic%20arm/",
+    "https://www.pexels.com/search/industrial%20robot/",
+    "https://www.pexels.com/search/factory%20robot/",
+    "https://www.pexels.com/search/manufacturing%20robot/",
+    "https://www.pexels.com/search/automation%20robot/",
+    "https://www.pexels.com/search/cnc%20machine%20robot/",
+    "https://www.pexels.com/search/welding%20robot/",
+    "https://www.pexels.com/search/robot%20assembly/",
+]
+
 COCO_JSON_SCHEMA: Dict[str, Any] = {
     "type": "object",
     "required": ["info", "licenses", "categories", "images", "annotations"],
@@ -349,17 +360,32 @@ def _extract_wikimedia_file_metadata(
                 return None
             time.sleep(1.0 * attempt)
 
-    # Full-resolution image link
+    # Prefer a ~1280px-2560px Wikimedia thumbnail when available (fast download & >=800px),
+    # otherwise fall back to the full original file link.
     img_url = None
-    for selector in (".fullImageLink a", "div.fullMedia a.internal"):
-        loc = page.locator(selector).first
-        try:
-            if loc.count() > 0:
-                img_url = loc.get_attribute("href")
-                if img_url:
-                    break
-        except Exception:
-            continue
+    try:
+        thumb_links = page.locator(".mw-filepage-resolutioninfo a.mw-thumbnail-link").all()
+        for tloc in thumb_links:
+            txt = (tloc.inner_text() or "").replace(",", "")
+            href = tloc.get_attribute("href")
+            if not href:
+                continue
+            if any(res in txt for res in ("1280", "2560", "1600", "2048")):
+                img_url = href
+                break
+    except Exception:
+        pass
+
+    if not img_url:
+        for selector in (".fullImageLink a", "div.fullMedia a.internal"):
+            loc = page.locator(selector).first
+            try:
+                if loc.count() > 0:
+                    img_url = loc.get_attribute("href")
+                    if img_url:
+                        break
+            except Exception:
+                continue
 
     if not img_url:
         return None
@@ -452,6 +478,55 @@ def _collect_unsplash_fallback(
     return records
 
 
+def _collect_pexels_images(
+    page: Page,
+    cfg: PipelineConfig,
+    robots: RobotsGuard,
+    max_urls: int = 220,
+) -> List[Dict[str, str]]:
+    """Playwright scraper for Pexels search pages (allowed by robots.txt)."""
+    records: List[Dict[str, str]] = []
+    seen_urls: Set[str] = set()
+
+    for search_url in PEXELS_SEARCH_URLS:
+        if len(records) >= max_urls or not robots.can_fetch(search_url):
+            continue
+        try:
+            time.sleep(cfg.request_delay_sec)
+            page.goto(search_url, wait_until="domcontentloaded", timeout=cfg.scrape_timeout_ms)
+            page.wait_for_timeout(1500)
+            for _ in range(5):
+                page.mouse.wheel(0, 2800)
+                page.wait_for_timeout(700)
+
+            imgs = page.locator("article img").all()
+            for img in imgs:
+                src = img.get_attribute("src") or ""
+                if "images.pexels.com/photos/" not in src:
+                    continue
+                base_url = src.split("?")[0]
+                high_res_url = f"{base_url}?auto=compress&cs=tinysrgb&w=2000"
+                if high_res_url in seen_urls:
+                    continue
+                seen_urls.add(high_res_url)
+                alt = (img.get_attribute("alt") or "Pexels robotic arm photo").strip()
+                records.append(
+                    {
+                        "image_url": high_res_url,
+                        "page_url": search_url,
+                        "source": "pexels",
+                        "license": "Pexels License",
+                        "attribution": alt[:120],
+                    }
+                )
+                if len(records) >= max_urls:
+                    break
+        except Exception:
+            continue
+
+    return records
+
+
 def load_existing_sources(cfg: PipelineConfig) -> Tuple[List[Dict[str, str]], Set[str], Set[str]]:
     """Load existing sources.csv entries for resumable, deduplicated scraping."""
     rows: List[Dict[str, str]] = []
@@ -490,6 +565,45 @@ def save_sources_csv(cfg: PipelineConfig, rows: List[Dict[str, str]]) -> None:
         writer.writerows(rows)
 
 
+def _save_verified_image(
+    meta: Dict[str, str],
+    raw_bytes: bytes,
+    cfg: PipelineConfig,
+    rows: List[Dict[str, str]],
+    seen_hashes: Set[str],
+    seen_urls: Set[str],
+    next_index: int,
+) -> Optional[int]:
+    """Decode, verify >=min_short_side, dedupe, write JPEG, and record metadata."""
+    decoded = verify_and_decode_image(raw_bytes, cfg.min_short_side)
+    if decoded is None:
+        return None
+    bgr, width, height, sha256_hex = decoded
+    if sha256_hex in seen_hashes:
+        return None
+
+    filename = f"robot_{next_index:04d}.jpg"
+    cv2.imwrite(str(cfg.raw_dir / filename), bgr, [cv2.IMWRITE_JPEG_QUALITY, 95])
+    seen_hashes.add(sha256_hex)
+    seen_urls.add(meta["image_url"])
+    rows.append(
+        {
+            "filename": filename,
+            "image_url": meta["image_url"],
+            "page_url": meta["page_url"],
+            "source": meta["source"],
+            "license": meta["license"],
+            "attribution": meta["attribution"],
+            "width": str(width),
+            "height": str(height),
+            "sha256": sha256_hex,
+        }
+    )
+    if len(rows) % 5 == 0:
+        save_sources_csv(cfg, rows)
+    return next_index + 1
+
+
 def scrape_images(cfg: PipelineConfig) -> List[Dict[str, str]]:
     """Scrape >= target_num_images high-res images using headless Chromium."""
     cfg.raw_dir.mkdir(parents=True, exist_ok=True)
@@ -517,16 +631,23 @@ def scrape_images(cfg: PipelineConfig) -> List[Dict[str, str]]:
             viewport={"width": 1280, "height": 900},
         )
         page = context.new_page()
+        # Speed up HTML metadata scraping by skipping fonts/media on Wikimedia pages
+        page.route(
+            "**/*.{woff,woff2,ttf,mp4,webm,ogv}",
+            lambda route: route.abort(),
+        )
 
-        # Primary source: Wikimedia Commons
+        # 1. Primary source: Wikimedia Commons (cap at 60 or bail on repeated 429s)
+        wikimedia_cap = min(60, cfg.target_num_images)
         file_pages = _collect_wikimedia_file_pages(
-            page, cfg, robots, max_candidates=cfg.target_num_images * 3
+            page, cfg, robots, max_candidates=180
         )
         print(f"[Scrape] Collected {len(file_pages)} candidate Wikimedia File pages.")
 
+        consecutive_failures = 0
         pbar = tqdm(file_pages, desc="Downloading Wikimedia images")
         for file_url in pbar:
-            if len(rows) >= cfg.target_num_images:
+            if len(rows) >= wikimedia_cap or consecutive_failures >= 6:
                 break
 
             meta = _extract_wikimedia_file_metadata(page, file_url, cfg, robots)
@@ -535,46 +656,29 @@ def scrape_images(cfg: PipelineConfig) -> List[Dict[str, str]]:
 
             raw_bytes = _download_with_retries(context, meta["image_url"], cfg, robots)
             if raw_bytes is None:
+                consecutive_failures += 1
                 continue
 
-            decoded = verify_and_decode_image(raw_bytes, cfg.min_short_side)
-            if decoded is None:
-                continue
-
-            bgr, width, height, sha256_hex = decoded
-            if sha256_hex in seen_hashes:
-                continue
-
-            filename = f"robot_{next_index:04d}.jpg"
-            out_path = cfg.raw_dir / filename
-            cv2.imwrite(str(out_path), bgr, [cv2.IMWRITE_JPEG_QUALITY, 95])
-
-            seen_hashes.add(sha256_hex)
-            seen_urls.add(meta["image_url"])
-            rows.append(
-                {
-                    "filename": filename,
-                    "image_url": meta["image_url"],
-                    "page_url": meta["page_url"],
-                    "source": meta["source"],
-                    "license": meta["license"],
-                    "attribution": meta["attribution"],
-                    "width": str(width),
-                    "height": str(height),
-                    "sha256": sha256_hex,
-                }
+            consecutive_failures = 0
+            updated_idx = _save_verified_image(
+                meta, raw_bytes, cfg, rows, seen_hashes, seen_urls, next_index
             )
-            next_index += 1
-            pbar.set_postfix(saved=len(rows))
+            if updated_idx is not None:
+                next_index = updated_idx
+                pbar.set_postfix(saved=len(rows))
 
-        # Fallback source if Wikimedia yielded fewer than target
+        save_sources_csv(cfg, rows)
+
+        # 2. Secondary open source: Pexels (fast CDN, robots.txt allowed)
         if len(rows) < cfg.target_num_images:
             needed = cfg.target_num_images - len(rows)
-            print(f"[Scrape] Need {needed} more images; trying Unsplash fallback...")
-            fallback_items = _collect_unsplash_fallback(
+            print(f"[Scrape] Saved {len(rows)} so far; scraping Pexels for {needed}+ more...")
+            pexels_items = _collect_pexels_images(
                 page, cfg, robots, max_urls=needed * 2
             )
-            for meta in tqdm(fallback_items, desc="Downloading fallback images"):
+            print(f"[Scrape] Collected {len(pexels_items)} candidate Pexels images.")
+            pbar_px = tqdm(pexels_items, desc="Downloading Pexels images")
+            for meta in pbar_px:
                 if len(rows) >= cfg.target_num_images:
                     break
                 if meta["image_url"] in seen_urls:
@@ -584,33 +688,35 @@ def scrape_images(cfg: PipelineConfig) -> List[Dict[str, str]]:
                 )
                 if raw_bytes is None:
                     continue
-                decoded = verify_and_decode_image(raw_bytes, cfg.min_short_side)
-                if decoded is None:
-                    continue
-                bgr, width, height, sha256_hex = decoded
-                if sha256_hex in seen_hashes:
-                    continue
+                updated_idx = _save_verified_image(
+                    meta, raw_bytes, cfg, rows, seen_hashes, seen_urls, next_index
+                )
+                if updated_idx is not None:
+                    next_index = updated_idx
+                    pbar_px.set_postfix(saved=len(rows))
 
-                filename = f"robot_{next_index:04d}.jpg"
-                cv2.imwrite(
-                    str(cfg.raw_dir / filename), bgr, [cv2.IMWRITE_JPEG_QUALITY, 95]
+        # 3. Tertiary fallback: Unsplash
+        if len(rows) < cfg.target_num_images:
+            needed = cfg.target_num_images - len(rows)
+            print(f"[Scrape] Need {needed} more images; trying Unsplash fallback...")
+            fallback_items = _collect_unsplash_fallback(
+                page, cfg, robots, max_urls=needed * 2
+            )
+            for meta in tqdm(fallback_items, desc="Downloading Unsplash images"):
+                if len(rows) >= cfg.target_num_images:
+                    break
+                if meta["image_url"] in seen_urls:
+                    continue
+                raw_bytes = _download_with_retries(
+                    context, meta["image_url"], cfg, robots
                 )
-                seen_hashes.add(sha256_hex)
-                seen_urls.add(meta["image_url"])
-                rows.append(
-                    {
-                        "filename": filename,
-                        "image_url": meta["image_url"],
-                        "page_url": meta["page_url"],
-                        "source": meta["source"],
-                        "license": meta["license"],
-                        "attribution": meta["attribution"],
-                        "width": str(width),
-                        "height": str(height),
-                        "sha256": sha256_hex,
-                    }
+                if raw_bytes is None:
+                    continue
+                updated_idx = _save_verified_image(
+                    meta, raw_bytes, cfg, rows, seen_hashes, seen_urls, next_index
                 )
-                next_index += 1
+                if updated_idx is not None:
+                    next_index = updated_idx
 
         browser.close()
 
