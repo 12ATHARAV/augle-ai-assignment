@@ -159,7 +159,7 @@ class PipelineConfig:
     chroma_collection: str = "augle_dataset_audit"
     top_k: int = 6
     max_agent_iterations: int = 6
-    default_groq_model: str = "llama-3.3-70b-versatile"
+    default_groq_model: str = "openai/gpt-oss-120b"
     default_gemini_model: str = "gemini-2.5-flash"
 
     @property

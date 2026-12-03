@@ -615,7 +615,7 @@ def _run_groq_agent(
             tools=TOOL_SCHEMAS,
             tool_choice="auto",
             temperature=0.1,
-            max_tokens=1024,
+            max_tokens=1500,
         )
         msg = resp.choices[0].message
 
