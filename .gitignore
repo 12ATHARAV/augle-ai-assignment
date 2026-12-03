@@ -1,0 +1,42 @@
+# Python artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# Environment & secrets
+.env
+
+# Raw & processed images / large datasets (keep small sample visualizations or JSONs only if desired; ignore raw images & weights)
+data/raw/
+data/images/
+*.jpg
+*.jpeg
+*.png
+*.webp
+!outputs/label_samples/*.png
+!outputs/augmented_samples/*.png
+
+# Model weights & checkpoints
+weights/
+checkpoints/
+*.pt
+*.pth
+*.onnx
+*.safetensors
+
+# Experiment tracking & vector DB
+wandb/
+runs/
+chroma_db/
+outputs/checkpoints/
+outputs/tb_logs/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
