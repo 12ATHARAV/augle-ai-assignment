@@ -372,32 +372,17 @@ def _extract_wikimedia_file_metadata(
                 return None
             time.sleep(1.0 * attempt)
 
-    # Prefer a ~1280px-2560px Wikimedia thumbnail when available (fast download & >=800px),
-    # otherwise fall back to the full original file link.
+    # Use the static full-resolution image link (avoids dynamic thumbnail 429 rate-limits)
     img_url = None
-    try:
-        thumb_links = page.locator(".mw-filepage-resolutioninfo a.mw-thumbnail-link").all()
-        for tloc in thumb_links:
-            txt = (tloc.inner_text() or "").replace(",", "")
-            href = tloc.get_attribute("href")
-            if not href:
-                continue
-            if any(res in txt for res in ("1280", "2560", "1600", "2048")):
-                img_url = href
-                break
-    except Exception:
-        pass
-
-    if not img_url:
-        for selector in (".fullImageLink a", "div.fullMedia a.internal"):
-            loc = page.locator(selector).first
-            try:
-                if loc.count() > 0:
-                    img_url = loc.get_attribute("href")
-                    if img_url:
-                        break
-            except Exception:
-                continue
+    for selector in (".fullImageLink a", "div.fullMedia a.internal"):
+        loc = page.locator(selector).first
+        try:
+            if loc.count() > 0:
+                img_url = loc.get_attribute("href")
+                if img_url:
+                    break
+        except Exception:
+            continue
 
     if not img_url:
         return None
@@ -652,19 +637,18 @@ def scrape_images(cfg: PipelineConfig) -> List[Dict[str, str]]:
             lambda route: route.abort(),
         )
 
-        # 1. Primary source: Wikimedia Commons (cap at 40 on fresh run to stay polite on rate limits)
-        wikimedia_cap = min(40, cfg.target_num_images)
+        # 1. Primary source: Wikimedia Commons (static full-res files, polite delay)
         seen_page_urls = {r["page_url"] for r in rows}
-        if len(rows) < wikimedia_cap:
+        if len(rows) < cfg.target_num_images:
             file_pages = _collect_wikimedia_file_pages(
-                page, cfg, robots, max_candidates=160
+                page, cfg, robots, max_candidates=320
             )
             print(f"[Scrape] Collected {len(file_pages)} candidate Wikimedia File pages.")
 
             consecutive_failures = 0
             pbar = tqdm(file_pages, desc="Downloading Wikimedia images")
             for file_url in pbar:
-                if len(rows) >= wikimedia_cap or consecutive_failures >= 10:
+                if len(rows) >= cfg.target_num_images or consecutive_failures >= 15:
                     break
                 if file_url in seen_page_urls:
                     continue
@@ -1118,6 +1102,11 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Skip Playwright scraping and annotate existing images in data/raw/.",
     )
+    parser.add_argument(
+        "--scrape-only",
+        action="store_true",
+        help="Only run Playwright scraping and exit before Grounding DINO.",
+    )
     return parser.parse_args()
 
 
@@ -1134,6 +1123,9 @@ def main() -> None:
 
     if not args.skip_scrape:
         scrape_images(cfg)
+
+    if args.scrape_only:
+        return
 
     coco_dict = annotate_with_grounding_dino(cfg)
     cfg.annotations_dir.mkdir(parents=True, exist_ok=True)

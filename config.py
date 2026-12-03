@@ -104,7 +104,9 @@ class PipelineConfig:
     request_delay_sec: float = 0.5
     max_retries: int = 3
     scrape_timeout_ms: int = 25000
-    user_agent: str = "AugleAIAssignmentBot/1.0 (Educational ML Pipeline)"
+    user_agent: str = (
+        "AugleAIAssignmentBot/1.0 (https://github.com/12ATHARAV/augle-ai-assignment)"
+    )
 
     # Phase 1A: Grounding DINO auto-labeling
     grounding_dino_model: str = "IDEA-Research/grounding-dino-tiny"
