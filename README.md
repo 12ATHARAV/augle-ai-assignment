@@ -164,6 +164,13 @@ python -m flake8 --max-line-length=100 config.py collect_and_annotate.py dataset
 ### OpenCV Affine-Augmented Training Grid (`outputs/augmented_samples/augmented_grid.png`)
 ![Augmented Sample Grid](outputs/augmented_samples/augmented_grid.png)
 
+### TensorBoard Training & Loss Curves
+![TensorBoard Total Train and Val Loss](outputs/screenshots/tensorboard_total_loss.png)
+![TensorBoard Box and Class Loss Parts](outputs/screenshots/tensorboard_loss_parts.png)
+
+### Interactive Agentic RAG Auditor CLI (`llm_auditor.py`)
+![Agentic RAG Auditor CLI Session](outputs/screenshots/auditor_cli.jpg)
+
 ---
 
 ## End-to-End Demo Run (Real Logged Outputs)

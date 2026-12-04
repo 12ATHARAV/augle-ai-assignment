@@ -20,6 +20,8 @@ data/images/
 *.webp
 !outputs/label_samples/*.png
 !outputs/augmented_samples/*.png
+!outputs/screenshots/*.png
+!outputs/screenshots/*.jpg
 
 # Model weights & checkpoints
 weights/
