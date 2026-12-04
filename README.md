@@ -56,8 +56,6 @@ augle-ai-assignment/
 │   ├── augmented_samples/        # 2x4 grid of OpenCV affine-augmented training samples
 │   ├── metrics_log.json          # Per-epoch training/val loss, LR, mAP@0.5, overfit sanity check
 │   └── demo_run.md               # Saved 4-query transcript from `llm_auditor.py --demo`
-├── PLAN.md                       # Architecture & design plan
-├── INTERVIEW_GUIDE.md            # In-depth interview defense & math walkthrough
 ├── requirements.txt              # Exact pinned package versions (Python 3.12.7)
 └── .env.example                  # API key template for Groq / Gemini / W&B
 ```
