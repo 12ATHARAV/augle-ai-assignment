@@ -227,7 +227,22 @@ Indexed `189` semantic chunks (`1` dataset overview + `3` category summaries + `
 - **Query 3 (RAG-only Image Inspection)**: Triggered `0` tool calls -> retrieved `chunk_image_0117`, `chunk_image_0017`, `chunk_image_0160`, `chunk_image_0137` directly from ChromaDB and cited exact filenames, IDs, and resolutions.
 - **Query 4 (Training Diagnostics)**: Triggered `get_training_summary()` -> accurately reported best mAP@0.5 `0.0725` (epoch 15), best val loss `3.9741` (epoch 16), final epoch 24 losses (`3.6334` train / `4.1648` val, gap `0.5314`), and `early_stopped: true`.
 
-Full transcript: [outputs/demo_run.md](outputs/demo_run.md).
+Sample logged console output from `python llm_auditor.py --demo`:
+```text
+[RAG] Indexed 189 semantic chunks into chroma_db.
+
+QUERY: Are there suspiciously small bounding boxes in the dataset? Report how many and show examples with image filenames and annotation IDs.
+PROVIDER: groq (openai/gpt-oss-120b)
+- Retrieved sources:
+  * [chunk_dataset_overview] (dist=0.4389) Dataset Overview: Industrial Robotic Arms COCO dataset containing 160 images (128 train, 32 val) and 545 total bounding-...
+  * [chunk_category_2] (dist=0.5382) Category Summary [gripper] (category_id=2): 82 annotations (15.0% of dataset)...
+- Tool calls executed:
+  * find_small_boxes({'max_area_ratio': 0.01, 'min_pixels': 0}) -> 3784 chars
+- Answer:
+Yes. Using the find_small_boxes query with a maximum box-to-image-area ratio of 0.01, the dataset contains 13 annotations that meet this criterion (area-to-image ratios ranging from 0.0038 to 0.0097), e.g. annotation 333 (robot_0098.jpg, base_pedestal), annotation 14 (robot_0004.jpg, base_pedestal), annotation 442 (robot_0130.jpg, robotic_arm).
+```
+
+Full 4-query transcript (including retrieved chunks, tool call JSON outputs, and final answers): [outputs/demo_run.md](outputs/demo_run.md).
 
 ---
 
