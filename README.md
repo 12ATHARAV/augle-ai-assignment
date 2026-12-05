@@ -54,8 +54,10 @@ augle-ai-assignment/
 ├── outputs/
 │   ├── label_samples/            # Grounding DINO visual label previews
 │   ├── augmented_samples/        # 2x4 grid of OpenCV affine-augmented training samples
+│   ├── screenshots/              # TensorBoard & RAG CLI verification captures
 │   ├── metrics_log.json          # Per-epoch training/val loss, LR, mAP@0.5, overfit sanity check
 │   └── demo_run.md               # Saved 4-query transcript from `llm_auditor.py --demo`
+├── dashboard/                    # Interactive React + Vite + TypeScript MLOps analytics dashboard
 ├── requirements.txt              # Exact pinned package versions (Python 3.12.7)
 └── .env.example                  # API key template for Groq / Gemini / W&B
 ```
@@ -131,6 +133,20 @@ python llm_auditor.py
 ### Code Quality Checks
 ```bash
 python -m flake8 --max-line-length=100 config.py collect_and_annotate.py dataset.py train.py llm_auditor.py tests/test_geometry.py
+```
+
+### Interactive Analytics Dashboard (`dashboard/`)
+> Requires **Node.js >= 20** (tested on Node v24.20.0 / npm 11.17.0).
+
+```bash
+cd dashboard
+npm install
+
+# Sync real data/ and outputs/ artifacts and start dev server (http://localhost:5173)
+npm run dev
+
+# Production type-check + build
+npm run build
 ```
 
 ---

@@ -22,6 +22,12 @@ data/images/
 !outputs/augmented_samples/*.png
 !outputs/screenshots/*.png
 !outputs/screenshots/*.jpg
+!dashboard/public/repo-data/images/**/*.png
+!dashboard/public/repo-data/images/**/*.jpg
+
+# Frontend dashboard build artifacts
+dashboard/node_modules/
+dashboard/dist/
 
 # Model weights & checkpoints
 weights/
